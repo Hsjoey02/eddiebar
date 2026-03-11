@@ -1,0 +1,434 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum BookingStatus {
+  NEW
+  PENDING
+  CONFIRMED
+  AWAITING_DEPOSIT
+  AWAITING_CONTACT
+  ARRIVED
+  SEATED
+  CANCELLED
+  NO_SHOW
+}
+
+enum GuaranteeType {
+  NONE
+  CARD_HOLD
+  DEPOSIT
+}
+
+enum GuaranteeStatus {
+  REQUIRED
+  AUTHORIZED
+  CAPTURED
+  RELEASED
+  FAILED
+  REFUNDED
+  EXPIRED
+}
+
+enum InquiryType {
+  GENERAL
+  PRIVATE_EVENT
+  VIP_RESERVATION
+  PRESS
+}
+
+enum ContactMethod {
+  EMAIL
+  PHONE
+  WHATSAPP
+  LINE
+}
+
+enum WaitlistStatus {
+  ACTIVE
+  PROMOTED
+  EXPIRED
+  CANCELLED
+}
+
+// ==========================================
+// CONFIGURATION & POLICIES
+// ==========================================
+
+model BusinessSettings {
+  id                String   @id @default(cuid())
+  siteName          String   @default("Eddie Bar")
+  tagline           String?
+  description       String?
+  heroVideoUrl      String?
+  heroPosterUrl     String?
+  address           String?
+  phone             String?
+  email             String?
+  instagramUrl      String?
+  lineUrl           String?
+  whatsapp          String?
+  googleMapsUrl     String?
+  openingHoursJson  String?  // JSON string
+  reservationPolicy String?
+  dressCode         String?
+  agePolicy         String?
+  seoDefaultsJson   String?  // JSON string
+  
+  // Live Operations
+  liveStatusActive  Boolean  @default(false)
+  liveStatusText    String?
+  
+  // Policy Visibility Toggles
+  isDressCodeVisible    Boolean @default(true)
+  isReservationsVisible Boolean @default(true)
+  isAgePolicyVisible    Boolean @default(true)
+
+  // Public Amenities
+  hasShisha         Boolean  @default(false)
+  shishaPublicPricing String?
+  
+  // Link to dedicated Karaoke Settings
+  karaokeSettings   KaraokeSettings?
+  
+  // Internal Operations
+  internalOpsNotes  String?
+}
+
+model KaraokeSettings {
+  id                        String           @id @default(cuid())
+  businessSettingsId        String           @unique
+  businessSettings          BusinessSettings @relation(fields: [businessSettingsId], references: [id], onDelete: Cascade)
+  
+  // Public Guest-Facing
+  karaokeEnabled            Boolean          @default(true)
+  introHeadline             String           @default("Karaoke")
+  introBody                 String?
+  pricingVisible            Boolean          @default(true)
+  songPriceWeekday          Int              @default(300)
+  songPriceWeekend          Int              @default(400)
+  songPack5Weekday          Int              @default(1200)
+  songPack5Weekend          Int              @default(1500)
+  accessPriceWeekday        Int              @default(1500)
+  accessPriceWeekend        Int              @default(2000)
+  package2hWeekday          Int              @default(6000)
+  package2hWeekend          Int              @default(7000)
+  packageIncludesDrinksCount Int             @default(3)
+  groupOfferEnabled         Boolean          @default(false)
+  groupOfferText            String?
+  publicPricingSummary      String?
+  notesPublic               String?
+
+  // Internal Admin-Only
+  internalMonthlyCost       Int              @default(400000)
+  targetGuestsPerMonth      Int              @default(100)
+  breakEvenPerGuest         Int              @default(4000)
+  internalNotes             String?
+  revenueTargetPerNight     Int?
+  estimatedDrinkValueInPackage Int           @default(3000)
+}
+
+model HomepageSettings {
+  id                       String   @id @default(cuid())
+  
+  // Content
+  heroHeadline             String   @default("Intimate Roppongi Lounge")
+  heroSubheadline          String?
+  heroMediaPath            String?
+  sectionElevatedHeadline  String?
+  sectionElevatedBody      String?
+  vipTeaserHeadline        String?
+  vipTeaserBody            String?
+  menuTeaserHeadline       String?
+  menuTeaserBody           String?
+  
+  // Structural Layout Toggles
+  showHeroMedia            Boolean  @default(true)
+  showTonightAtEddie       Boolean  @default(true)
+  showKaraokeShishaBlock   Boolean  @default(true)
+  showEventsBlock          Boolean  @default(false)
+
+  // Explicit Image Controls
+  imageHeroUrl             String?
+  imageInteriorUrl         String?
+  imageVipUrl              String?
+  imageEvent1Url           String?
+  imageEvent2Url           String?
+  imagePrivateUrl          String?
+  imagesGalleryJson        String?
+}
+
+model FaqItem {
+  id          String   @id @default(cuid())
+  question    String
+  answer      String
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+}
+
+model StaticPage {
+  id           String   @id @default(cuid())
+  slug         String   @unique
+  title        String
+  subtitle     String?
+  heroImageUrl String?
+  contentJson  String?  // HTML/JSON blocks mapped to generic structure
+}
+
+model BookingPolicy {
+  id                  String   @id @default(cuid())
+  name                String
+  minLeadMinutes      Int      @default(0)
+  maxLeadMinutes      Int      @default(43200) // 30 days
+  defaultDurationMin  Int      @default(120)
+  requiresCardHold    Boolean  @default(false)
+  holdAmountJpy       Int      @default(0)
+  requiresDeposit     Boolean  @default(false)
+  depositAmountJpy    Int      @default(0)
+  cancelWindowHours   Int      @default(24)
+  isActive            Boolean  @default(true)
+}
+
+// ==========================================
+// INVENTORY & TABLES 
+// (Removed fake megaclub tables in favor of simple seating preferences)
+// ==========================================
+
+model ServiceWindow {
+  id          String   @id @default(cuid())
+  dayOfWeek   Int      // 0 = Sunday, 1 = Monday, etc.
+  openTime    String   // e.g., "20:00"
+  closeTime   String   // e.g., "05:00"
+  slotMinutes Int      @default(30)
+  isActive    Boolean  @default(true)
+}
+
+// ==========================================
+// BOOKINGS & RECOMMENDATIONS
+// ==========================================
+
+model Booking {
+  id                     String         @id @default(cuid())
+  referenceCode          String         @unique
+  status                 BookingStatus  @default(PENDING)
+  name                   String
+  email                  String
+  phone                  String
+  preferredContactMethod ContactMethod?
+  partySize              Int
+  startAt                DateTime
+  endAt                  DateTime
+  
+  seatingPreference      String?        // e.g., "TABLE", "COUNTER", "ANY", "GROUP"
+  
+  specialRequests        String?
+  celebrationType        String?
+  celebrationMessage     String?
+  source                 String?
+  locale                 String         @default("en")
+  notesInternal          String?
+  
+  // Financials & Payment Context
+  subtotalJpy            Int            @default(0)
+  depositJpy             Int            @default(0)
+  minSpendJpy            Int            @default(0)
+  paymentChoice          String?        // PAY_NOW, HOLD, PAY_LATER
+  paymentStatus          String         @default("Unpaid") // Unpaid, Deposit Pending, Deposit Paid, Card Hold, Pay Later, Settled
+  
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  scoreLog               BookingScoreLog?
+  guarantees             PaymentGuarantee[]
+  upsells                BookingUpsell[]
+
+  @@index([startAt])
+  @@index([status])
+}
+
+model BookingScoreLog {
+  id                    String   @id @default(cuid())
+  bookingId             String?  @unique
+  booking               Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  requestSnapshotJson   String   // Details of the original request
+  candidateSnapshotJson String   // Top candidate details
+  totalScore            Float
+  expectedSpend         Float
+  showUpProbability     Float
+  upsellLift            Float
+  gapPenalty            Float
+  displacementCost      Float
+  frictionCost          Float
+  riskScore             Float
+  createdAt             DateTime @default(now())
+}
+
+// ==========================================
+// PAYMENTS & UPSELLS
+// ==========================================
+
+model PaymentGuarantee {
+  id            String          @id @default(cuid())
+  bookingId     String
+  booking       Booking         @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  provider      String          @default("stripe")
+  type          GuaranteeType
+  amountJpy     Int
+  status        GuaranteeStatus @default(REQUIRED)
+  providerRef   String?         // Stripe PaymentIntent ID
+  captureBefore DateTime?       // Authorization expiry
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  @@index([status])
+  @@index([captureBefore])
+}
+
+model UpsellOffer {
+  id              String          @id @default(cuid())
+  name            String
+  description     String?
+  type            String
+  priceJpy        Int
+  isPublic        Boolean         @default(true)
+  isActive        Boolean         @default(true)
+  sortOrder       Int             @default(0)
+  
+  bookingUpsells  BookingUpsell[]
+}
+
+model BookingUpsell {
+  id            String      @id @default(cuid())
+  bookingId     String
+  booking       Booking     @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  offerId       String
+  offer         UpsellOffer @relation(fields: [offerId], references: [id])
+  qty           Int         @default(1)
+  priceJpy      Int
+}
+
+// ==========================================
+// WAITLIST & EVENTS
+// ==========================================
+
+model WaitlistEntry {
+  id                     String         @id @default(cuid())
+  name                   String
+  contact                String         // Email or Phone depending on preferred
+  preferredContactMethod ContactMethod  @default(EMAIL)
+  desiredDate            DateTime
+  timeWindow             String?        // e.g. "21:00-23:00"
+  partySize              Int
+  priority               Int            @default(0)
+  status                 WaitlistStatus @default(ACTIVE)
+  source                 String?
+  notes                  String?
+  createdAt              DateTime       @default(now())
+
+  @@index([desiredDate])
+  @@index([status])
+}
+
+model Event {
+  id               String   @id @default(cuid())
+  title            String
+  slug             String   @unique
+  shortDescription String?
+  description      String?
+  dateStart        DateTime
+  dateEnd          DateTime?
+  demandMultiplier Float    @default(1.0)
+  pricingMultiplier Float   @default(1.0)
+  isFeatured       Boolean  @default(false)
+  status           String   @default("draft")
+  imageUrl         String?
+  ctaLabel         String?
+  ctaUrl           String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([dateStart, dateEnd])
+}
+
+model DemandSnapshot {
+  id               String   @id @default(cuid())
+  date             DateTime
+  dayType          String   // e.g. "weekday", "weekend", "event"
+  timeBucket       String   // e.g. "21:00", "22:00"
+  demandMultiplier Float
+  scarcityScore    Float
+  noShowRiskScore  Float
+  createdAt        DateTime @default(now())
+
+  @@index([date, timeBucket])
+}
+
+// ==========================================
+// MISC
+// ==========================================
+
+model Inquiry {
+  id            String       @id @default(cuid())
+  name          String
+  email         String
+  phone         String?
+  company       String?
+  inquiryType   InquiryType?
+  eventType     String?
+  guestCount    Int?
+  preferredDate DateTime?
+  budgetRange   String?
+  message       String
+  status        String       @default("pending")
+  createdAt     DateTime     @default(now())
+}
+
+model MenuCategory {
+  id        String     @id @default(cuid())
+  name      String
+  slug      String     @unique
+  sortOrder Int        @default(0)
+  isActive  Boolean    @default(true)
+  items     MenuItem[]
+}
+
+model MenuItem {
+  id                       String       @id @default(cuid())
+  categoryId               String
+  category                 MenuCategory @relation(fields: [categoryId], references: [id])
+  name                     String
+  description              String?
+  price                    Int         // Changed to Int JPY
+  imageUrl                 String?
+  isRecommended            Boolean      @default(false)
+  isAvailable              Boolean      @default(true)
+  sortOrder                Int          @default(0)
+  needsConfirmation        Boolean      @default(false) // For OCR fuzziness
+}
+
+model GalleryItem {
+  id         String  @id @default(cuid())
+  title      String?
+  imageUrl   String
+  altText    String?
+  category   String?
+  sortOrder  Int     @default(0)
+  isFeatured Boolean @default(false)
+}
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String?
+  role         String   @default("admin")
+  createdAt    DateTime @default(now())
+}
